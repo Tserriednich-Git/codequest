@@ -1,0 +1,72 @@
+name: CodeQuest CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+  persistence-and-queue:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: codequest_ci
+          POSTGRES_USER: codequest
+          POSTGRES_PASSWORD: codequest-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U codequest -d codequest_ci"
+          --health-interval 3s --health-timeout 2s --health-retries 20
+      cache:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s --health-timeout 2s --health-retries 20
+      queue:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s --health-timeout 2s --health-retries 20
+    env:
+      CQ_TEST_PG_URL: postgres://codequest:codequest-ci@127.0.0.1:5432/codequest_ci
+      CQ_TEST_REDIS_URL: redis://127.0.0.1:6379
+      CQ_TEST_QUEUE_REDIS_URL: redis://127.0.0.1:6380
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose config --quiet
+      - run: docker compose up --build --detach
+      - name: Verificar demo y corrección a través del contenedor
+        run: |
+          curl --fail --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:4171/api/config
+          curl --fail -c /tmp/cq-smoke-cookie -H 'Content-Type: application/json' --data '{"handle":"alumno","password":"aprende-demo"}' http://127.0.0.1:4171/api/login
+          curl --fail -b /tmp/cq-smoke-cookie -H 'Content-Type: application/json' --data '{"id":1,"code":"function solve(cajas) { return cajas * 2; }"}' http://127.0.0.1:4171/api/attempts | node -e 'const r=JSON.parse(require("node:fs").readFileSync(0,"utf8")); if(!r.passed || r.awarded!==100) process.exit(1);'
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down --volumes

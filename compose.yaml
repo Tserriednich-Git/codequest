@@ -1,0 +1,80 @@
+services:
+  web:
+    build:
+      context: .
+      target: web
+    ports: ["127.0.0.1:4171:4171"]
+    environment:
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://codequest:${POSTGRES_PASSWORD:-codequest-local}@db:5432/codequest
+      REDIS_URL: redis://cache:6379
+      CQ_QUEUE_REDIS_URL: redis://judge-queue:6379
+      CQ_DEMO: ${CQ_DEMO:-1}
+      CQ_TEACHER_HANDLE: ${CQ_TEACHER_HANDLE:-}
+      CQ_TEACHER_PASSWORD: ${CQ_TEACHER_PASSWORD:-}
+      CQ_HTTPS: ${CQ_HTTPS:-0}
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      judge-queue:
+        condition: service_healthy
+    networks: [edge, data, queue]
+  runner:
+    build:
+      context: .
+      target: runner
+    environment:
+      REDIS_URL: redis://judge-queue:6379
+    depends_on:
+      judge-queue:
+        condition: service_healthy
+    networks: [queue]
+    mem_limit: 160m
+    cpus: 0.5
+    pids_limit: 48
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: codequest
+      POSTGRES_USER: codequest
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codequest-local}
+    healthcheck:
+      test: ["CMD","pg_isready","-U","codequest"]
+      interval: 3s
+      timeout: 2s
+      retries: 25
+    networks: [data]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  cache:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 25
+    networks: [data]
+  judge-queue:
+    image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 25
+    networks: [queue]
+    volumes: [queuedata:/data]
+volumes:
+  pgdata:
+  queuedata:
+networks:
+  edge:
+  data:
+    internal: true
+  queue:
+    internal: true
