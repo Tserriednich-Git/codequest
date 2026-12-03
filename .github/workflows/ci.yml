@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: docker compose config --quiet
-      - run: docker compose up --build --detach
+      - run: docker compose up --build --detach --wait --wait-timeout 120
       - name: Verificar demo y corrección a través del contenedor
         run: |
           curl --fail --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:4171/api/config

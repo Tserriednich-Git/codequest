@@ -21,6 +21,12 @@ services:
       judge-queue:
         condition: service_healthy
     networks: [edge, data, queue]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4171/api/config').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
   runner:
     build:
       context: .
@@ -45,7 +51,7 @@ services:
       POSTGRES_USER: codequest
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codequest-local}
     healthcheck:
-      test: ["CMD","pg_isready","-U","codequest"]
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","codequest"]
       interval: 3s
       timeout: 2s
       retries: 25
